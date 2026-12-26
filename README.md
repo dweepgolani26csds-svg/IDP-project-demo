@@ -1,6 +1,8 @@
 # IDP-project-demo
 
-import csv
+
+            
+    import csv
 import hashlib
 import io
 import os
@@ -55,6 +57,7 @@ BOX_COLOR = (0, 235, 255)
 USE_GPU = torch.cuda.is_available()
 
 TARGET_CLASSES = [
+    # Plastics & Packaging
     "plastic bottle",
     "plastic bag",
     "clear plastic",
@@ -63,13 +66,63 @@ TARGET_CLASSES = [
     "plastic container",
     "plastic wrapper",
     "plastic fragment",
-    "tin can",
-    "fishing net",
-    "rope",
+    "plastic cap",
+    "plastic straw",
+    "plastic jug",
+    "plastic bucket",
+    "plastic crate",
+    "plastic tarp",
+    "plastic cutlery",
+    "food packaging",
+    "takeout box",
+    "bubble wrap",
+    "shrink wrap",
+    # Foam & Polystyrene
     "styrofoam",
+    "foam block",
+    "foam cup",
+    "polystyrene",
+    # Fishing & Maritime Gear
+    "fishing net",
+    "fishing line",
+    "rope",
+    "buoy",
+    "fishing float",
+    "crab trap",
+    "nylon mesh",
+    # Metal
+    "tin can",
+    "aluminum can",
+    "soda can",
+    "aerosol can",
+    "metal barrel",
+    "scrap metal",
+    # Glass
+    "glass bottle",
+    "glass jar",
+    "broken glass",
+    # Rubber & Footwear
+    "tire",
+    "flip flop",
+    "shoe",
+    "sandal",
+    "rubber glove",
+    "balloon",
+    # Paper, Wood, Textiles & Personal Waste
+    "cardboard box",
+    "drink carton",
+    "paper cup",
+    "wooden plank",
+    "wooden pallet",
+    "cloth",
+    "clothing",
+    "face mask",
+    "cigarette butt",
+    # General Catch-alls
     "marine debris",
     "floating trash",
     "garbage",
+    "litter",
 ]
 
 WATER_BG_CLASSES = [
@@ -86,19 +139,24 @@ WATER_BG_CLASSES = [
     "sand",
     "fish",
     "coral",
+    "rock",
+    "bird",
+    "boat",
+    "person",
 ]
 
 SKIP_BG_WORDS = {
     "water", "ocean", "sea", "wave", "ripple", "reflection", "foam", "bubble",
     "sky", "cloud", "sun", "sunlight", "glare", "sand", "seafloor", "seabed",
     "surface", "lake", "river", "pond", "background", "fish", "coral",
-    "rock", "reef", "swimmer", "person", "boat", "shadow", "light", "surf",
-    "splash", "spray", "underwater",
+    "rock", "reef", "swimmer", "person", "boat", "ship", "kayak", "surfboard",
+    "bird", "seagull", "tree", "plant", "shadow", "light", "surf", "splash",
+    "spray", "underwater",
 }
 
 
 @st.cache_resource
-def load_model(custom_path):
+def load_model(custom_path, extra_classes=()):
     if custom_path and os.path.exists(custom_path):
         return {"model": YOLO(custom_path), "mode": "custom", "bg_ids": set()}
 
@@ -109,12 +167,15 @@ def load_model(custom_path):
         has_clip = False
 
     if YOLOWorld is not None and has_clip:
+        target_list = list(dict.fromkeys(TARGET_CLASSES + list(extra_classes)))
+        bg_list = [c for c in WATER_BG_CLASSES if c not in target_list]
+        combined = target_list + bg_list
+        bg_ids = set(range(len(target_list), len(combined)))
+
         for weights in ("yolov8s-worldv2.pt", "yolov8m-worldv2.pt"):
             try:
                 m = YOLOWorld(weights)
-                combined = TARGET_CLASSES + WATER_BG_CLASSES
                 m.set_classes(combined)
-                bg_ids = set(range(len(TARGET_CLASSES), len(combined)))
                 return {"model": m, "mode": "world", "bg_ids": bg_ids}
             except Exception:
                 continue
@@ -209,7 +270,7 @@ def run_detection(bundle, raw_bgr, enh_bgr, conf_thresh, deep_scan):
 
             if mode == "world" and cls_id in bg_ids:
                 continue
-            if mode == "pf":
+            if mode in ("pf", "base"):
                 lbl = names[cls_id] if isinstance(names, (list, tuple)) else names.get(cls_id, "")
                 if is_water_bg(str(lbl)):
                     continue
@@ -411,8 +472,12 @@ st.title("Marine Debris Detector")
 
 custom_model_path = MODEL_FILE if os.path.exists(MODEL_FILE) else None
 
-with st.expander("Custom Weights (.pt)"):
-    custom_pt = st.file_uploader("Upload weights file", type=["pt"])
+with st.expander("Debris Classes & Custom Weights"):
+    extra_classes_text = st.text_input(
+        "Add extra debris types (comma-separated, used in YOLO-World mode)",
+        placeholder="e.g., syringe, oil sheen, battery, fishing trap",
+    )
+    custom_pt = st.file_uploader("Upload weights file (.pt)", type=["pt"])
     if custom_pt is not None:
         raw_bytes = custom_pt.getvalue()
         h_id = hashlib.md5(raw_bytes).hexdigest()[:10]
@@ -421,6 +486,10 @@ with st.expander("Custom Weights (.pt)"):
             with open(tmp_path, "wb") as f:
                 f.write(raw_bytes)
         custom_model_path = tmp_path
+
+extra_classes = tuple(
+    c.strip().lower() for c in extra_classes_text.split(",") if c.strip()
+)
 
 uploaded_img = st.file_uploader("Upload image", type=["png", "jpg", "jpeg"])
 scan_area = st.text_input("Location (for map)", value="Panambur Beach, Mangalore")
@@ -447,7 +516,7 @@ if st.button("Scan Image", type="primary"):
             st.error("Could not open this image.")
         else:
             with st.spinner("Scanning..."):
-                bundle = load_model(custom_model_path)
+                bundle = load_model(custom_model_path, extra_classes)
                 st.session_state["result"] = process_image(raw_img, bundle, conf_thresh, deep_scan)
 
 if "result" in st.session_state:
